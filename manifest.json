@@ -8,7 +8,9 @@
   "styles": "dist/index.css",
   "apiVersion": "1.0.0",
   "permissions": {
-    "catalog": ["nimbalyst-database-read"]
+    "catalog": [
+      "nimbalyst-database-read"
+    ]
   },
   "contributions": {
     "panels": [
@@ -19,6 +21,21 @@
         "placement": "fullscreen",
         "order": 56,
         "tooltip": "Task timeline (Gantt) by start date and due date"
+      }
+    ],
+    "backendModules": [
+      {
+        "id": "badge",
+        "entry": "dist/badge.js",
+        "runtime": "utility-process",
+        "permissions": [
+          "mcp-server-register"
+        ],
+        "enablement": {
+          "default": "disabled",
+          "promptOn": "firstUse",
+          "purpose": "Task Timeline 아이콘에 오늘 걸친 구간 수를 표시해요."
+        }
       }
     ]
   }

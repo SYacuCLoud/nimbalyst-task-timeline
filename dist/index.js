@@ -346,12 +346,7 @@ function TimelinePanel({ host }) {
 
   const visible = useMemo(
     () =>
-      data.items.filter((i) => {
-        if (typeFilter !== "all" && i.type !== typeFilter && !(typeFilter === "task" && i.isMilestone)) return false;
-        if (!showClosed && CLOSED.has(i.status)) return false;
-        if (!showAgent && i.byAgent) return false;
-        return true;
-      }),
+      data.items.filter((i) => passes(i, typeFilter, showClosed, showAgent)),
     [data, typeFilter, showClosed, showAgent]
   );
 
@@ -752,8 +747,58 @@ function TimelinePanel({ host }) {
   );
 }
 
-export async function activate() {}
-export async function deactivate() {}
+// ---------- 아이콘 배지: 오늘 선에 걸친 미완료 막대 수 ----------
+// 아래 BEGIN~END 구간은 test.mjs 가 잘라 점검해요.
+// BEGIN count
+function passes(i, typeFilter, showClosed, showAgent) {
+  if (typeFilter !== "all" && i.type !== typeFilter && !(typeFilter === "task" && i.isMilestone)) return false;
+  if (!showClosed && CLOSED.has(i.status)) return false;
+  if (!showAgent && i.byAgent) return false;
+  return true;
+}
+// 막대가 그려지는 칸과 같은 규칙이에요. 날짜 하나만 있으면 그 하루짜리 막대라서 그 날이 오늘일 때만 세요.
+function onToday(i, now) {
+  const s = i.isMilestone ? i.due || i.start : i.start || i.due;
+  const e = i.isMilestone ? s : i.due || i.start;
+  return !!s && s <= now && now <= e;
+}
+// 패널 기본 필터(Task + Milestone, 에이전트 포함)에서 완료를 뺀 항목 중 오늘에 걸친 수예요.
+function countToday(items, now) {
+  return items.filter((i) => passes(i, "task", false, true) && onToday(i, now)).length;
+}
+// END count
+
+const BADGE_EVERY = 30000;
+let badgeTimer = null;
+let badgeSent;
+async function updateBadge() {
+  const api = electronApi();
+  const workspace = globalThis.window?.workspacePath;
+  if (!api || !workspace) return;
+  try {
+    const host = {
+      workspacePath: workspace,
+      data: { query: async (sql, params) => (await api.invoke("extension:database:query", { extensionId: EXT_ID, sql, params })).rows },
+    };
+    const n = countToday((await loadData(host)).items, today());
+    const value = n > 0 ? n : null;
+    if (value === badgeSent) return;
+    await api.invoke("extensions:ai-call-backend-tool", {
+      toolName: "task-timeline.set_badge", args: { value }, workspacePath: workspace, callerExtensionId: EXT_ID,
+    });
+    badgeSent = value;
+  } catch (e) {
+    console.warn("[Task Timeline] 배지 실패", e?.message);
+  }
+}
+
+const EXT_ID = "com.syacucloud.task-timeline";
+export async function activate() {
+  // 패널을 열지 않아도 숫자가 보이게 님블을 켠 직후와 30초마다 세요. 날짜가 바뀌면 값이 달라져서 따라 바뀌어요.
+  setTimeout(updateBadge, 5000);
+  badgeTimer = setInterval(updateBadge, BADGE_EVERY);
+}
+export async function deactivate() { clearInterval(badgeTimer); badgeTimer = null; }
 export const panels = {
   timeline: { component: TimelinePanel },
 };
